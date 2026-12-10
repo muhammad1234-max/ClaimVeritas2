@@ -2,6 +2,11 @@ import { createHmac } from "node:crypto";
 
 const loopbackHosts = new Set(["localhost:3000", "127.0.0.1:3000"]);
 
+export function hostedWorkspaceOrigin(headers: Pick<Headers, "get">) {
+  const origin = process.env.NEXT_PUBLIC_WORKSPACE_ORIGIN;
+  return origin && origin === "https://" + headers.get("host") ? origin : undefined;
+}
+
 export function localOwnerCookie(headers: Pick<Headers, "get">, method = "GET") {
   const host = headers.get("host");
   const key = process.env.LOCAL_OWNER_KEY;

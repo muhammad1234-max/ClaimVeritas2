@@ -159,6 +159,13 @@ def create_app(service_factory=demo_service) -> FastAPI:
         engine = demo_service().engine if service_factory is demo_service else None
         authorize(request, run_id, engine=engine, stream=stream)
 
+    def public_investigation(settings, origin):
+        return bool(
+            settings.hosted_public_investigations
+            and settings.hosted_workspace_origin
+            and origin == settings.hosted_workspace_origin
+        )
+
     @app.get(
         "/api/v1/investigate",
         response_model=InvestigationAvailability,
@@ -167,7 +174,7 @@ def create_app(service_factory=demo_service) -> FastAPI:
     def investigation_availability(request: Request, response: Response):
         response.headers["Cache-Control"] = "no-store"
         available = False
-        authorized = owner_authorized(request)
+        owner = owner_authorized(request)
         budgets = None
         settings = Settings()
         if settings.app_inference_mode == "groq":
@@ -178,7 +185,7 @@ def create_app(service_factory=demo_service) -> FastAPI:
                 available = True
             except HTTPException:
                 pass
-            if authorized and available:
+            if owner and available:
                 now = datetime.now(UTC)
                 try:
                     with engine.connect() as conn:
@@ -190,7 +197,9 @@ def create_app(service_factory=demo_service) -> FastAPI:
                 except SQLAlchemyError:
                     logger.warning("Local provider budgets unavailable")
         return InvestigationAvailability(
-            available=available, authorized=authorized, budgets=budgets
+            available=available,
+            authorized=owner or public_investigation(settings, request.headers.get("origin")),
+            budgets=budgets,
         )
 
     @app.post("/api/v1/owner/session", status_code=204, responses=errors)
@@ -222,10 +231,11 @@ def create_app(service_factory=demo_service) -> FastAPI:
     )
     def investigate(body: InvestigationRequest, request: Request, response: Response):
         origin = request.headers.get("origin")
+        settings = Settings()
         allowed = origin in LOCAL_ORIGINS or (
-            bool(origin) and origin == Settings().hosted_workspace_origin
+            bool(origin) and origin == settings.hosted_workspace_origin
         )
-        if not owner_authorized(request) or not allowed:
+        if not allowed or not (public_investigation(settings, origin) or owner_authorized(request)):
             raise HTTPException(403)
         run_id = body.request_id or uuid4()
         check_access(request, run_id)

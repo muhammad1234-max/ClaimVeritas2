@@ -11,6 +11,8 @@ Use one Vercel Next.js project, one Railway API replica and one persistent Railw
 
 Provider order is Groq, Gemini, then OpenRouter's pinned free Nemotron route. Opening the app, unlocking, reading usage and loading saved results do not dispatch inference. Submitting a question uses quota.
 
+To allow visitors to submit on the configured hosted domain, set `HOSTED_PUBLIC_INVESTIGATIONS=true` on the backend and redeploy. Visitors share the deployment's provider budgets and single worker. Each run still gets its own browser cookie for reading the result. Keep `LOCAL_OWNER_KEY` configured because it signs those cookies. Provider budget details remain available only to the owner.
+
 The API uses Railway's ephemeral filesystem for active progress journals and its single-worker lock. Keep one API replica. A restart can interrupt a running investigation and discard its progress history. Completed investigations and quota records persist in PostgreSQL. Test runtime memory and cold starts before a demo. The Free plan has finite compute credits and no always-on guarantee.
 
 ## Seed the corpus from your computer if first startup is slow

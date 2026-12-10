@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     live_llm_enabled: bool = False
     local_review_enabled: bool = False
     local_progress_directory: str = ""
+    hosted_public_investigations: bool = False
     hosted_workspace_origin: str = Field(
         default="", pattern=r"^(?:https://[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9])?$"
     )

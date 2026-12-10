@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { localOwnerCookie } from "@/lib/local-owner";
+import { hostedWorkspaceOrigin, localOwnerCookie } from "@/lib/local-owner";
 
 export const maxDuration = 120;
 
@@ -32,6 +32,10 @@ async function proxy(
     for (const name of ["origin", "last-event-id", "x-claimveritas-progress"]) {
       const value = request.headers.get(name);
       if (value) forward.set(name, value);
+    }
+    if (path === "investigate" && request.method === "GET") {
+      const origin = hostedWorkspaceOrigin(request.headers);
+      if (origin) forward.set("origin", origin);
     }
     const grants = request.cookies.getAll().filter(({ name, value }) =>
       (name === "cv_owner" && /^\d{1,12}\.[A-Za-z0-9_-]{43}$/.test(value)) ||

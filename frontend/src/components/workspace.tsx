@@ -786,7 +786,7 @@ export function Workspace({
             </div>
           </div>
         </form>
-        {availability.authorized && availability.available && (
+        {availability.authorized && availability.available && availability.budgets?.length ? (
           <section className="provider-budgets" aria-labelledby="provider-budgets-title">
             <div className="workspace-panel-heading">
               <h3 id="provider-budgets-title">Local usage</h3>
@@ -794,7 +794,6 @@ export function Workspace({
                 {refreshingBudgets ? "Refreshing…" : "Refresh"}
               </button>
             </div>
-            {availability.budgets?.length ? (
               <ul aria-label="Usage by provider">
                 {availability.budgets.map(budget => (
                   <li key={budget.provider}>
@@ -805,10 +804,9 @@ export function Workspace({
                   </li>
                 ))}
               </ul>
-            ) : <p className="metadata">Usage figures are temporarily unavailable.</p>}
             <p className="metadata">Rolling 24 hours. Includes reservations for in-progress and unconfirmed runs. Provider limits also apply.</p>
           </section>
-        )}
+        ) : null}
         {run?.status === "failed" && run.input_text === text && (
           <button type="button" onClick={() => {
             lastRequest.current = {text: "", id: ""};

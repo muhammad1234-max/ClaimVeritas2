@@ -155,6 +155,41 @@ def test_only_local_owner_can_read_provider_budgets(monkeypatch):
     primary.submit_request.assert_not_called()
 
 
+def test_public_hosted_investigations_admit_visitors_and_keep_budgets_private(monkeypatch):
+    origin = "https://claimveritas-demo.vercel.app"
+    monkeypatch.setenv("APP_INFERENCE_MODE", "groq")
+    monkeypatch.setenv("HOSTED_WORKSPACE_ORIGIN", origin)
+    monkeypatch.setenv("HOSTED_PUBLIC_INVESTIGATIONS", "true")
+    monkeypatch.setenv("LOCAL_OWNER_KEY", "a" * 64)
+    engine = MagicMock()
+    primary = MagicMock()
+    monkeypatch.setattr("app.main.GroqService", lambda _: primary)
+    submit = MagicMock(side_effect=HTTPException(429, detail="GROQ_DAILY_LIMIT"))
+    monkeypatch.setattr("app.main.submit_product", submit)
+    with TestClient(create_app(lambda: SimpleNamespace(engine=engine))) as client:
+        assert client.get("/api/v1/investigate", headers={"Origin": origin}).json() == {
+            "available": True,
+            "authorized": True,
+        }
+        assert client.get("/api/v1/investigate").json()["authorized"] is False
+        primary.budget.assert_not_called()
+        for other_origin in ("https://other.vercel.app", "http://localhost:3000"):
+            assert (
+                client.post(
+                    "/api/v1/investigate", json={"text": "Test?"}, headers={"Origin": other_origin}
+                ).status_code
+                == 403
+            )
+        submit.assert_not_called()
+        assert (
+            client.post(
+                "/api/v1/investigate", json={"text": "Test?"}, headers={"Origin": origin}
+            ).status_code
+            == 429
+        )
+    submit.assert_called_once()
+
+
 def test_daily_budget_waits_until_enough_tokens_and_requests_expire():
     oldest = datetime.now(UTC) - timedelta(hours=5)
     newer = oldest + timedelta(hours=2)
