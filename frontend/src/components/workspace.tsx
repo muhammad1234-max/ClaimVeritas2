@@ -8,6 +8,8 @@ type Availability = components["schemas"]["InvestigationAvailability"];
 type ProviderBudget = components["schemas"]["ProviderBudget"];
 const providerLabels = {groq: "Groq", gemini: "Gemini", openrouter: "OpenRouter"};
 const budgetNumber = new Intl.NumberFormat("en-US");
+const availabilityTimeout = 75_000;
+const admissionTimeout = 60_000;
 const verdicts = [
   "SUPPORTED",
   "CONTRADICTED",
@@ -602,6 +604,27 @@ export function Workspace({
   }, []);
 
   useEffect(() => {
+    if (!localSubmission || validAvailability(initialAvailability).available) return;
+    const controller = new AbortController();
+    // The server-rendered page uses a short deadline so a cold backend cannot block the UI.
+    const frame = requestAnimationFrame(() => {
+      setCheckingAvailability(true);
+      void api("investigate", undefined, availabilityTimeout, controller.signal)
+        .then(data => {
+          if (!controller.signal.aborted) setAvailability(validAvailability(data));
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!controller.signal.aborted) setCheckingAvailability(false);
+        });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      controller.abort();
+    };
+  }, [initialAvailability, localSubmission]);
+
+  useEffect(() => {
     const id = initialRunId;
     if (!id || initialError || (initialRun && (initialRun as Run).status !== "running")) return;
     const controller = new AbortController();
@@ -620,7 +643,7 @@ export function Workspace({
     }).finally(() => {
       if (!controller.signal.aborted) {
         setBusy(false);
-        void api("investigate", undefined, 10000, controller.signal)
+        void api("investigate", undefined, availabilityTimeout, controller.signal)
           .then(data => {
             if (!controller.signal.aborted) setAvailability(validAvailability(data));
           }).catch(() => {});
@@ -668,7 +691,7 @@ export function Workspace({
   async function refreshBudgets() {
     setRefreshingBudgets(true);
     try {
-      setAvailability(validAvailability(await api("investigate", undefined, 10000)));
+      setAvailability(validAvailability(await api("investigate", undefined, availabilityTimeout)));
     } catch {
       setAvailability(status => ({...status, budgets: undefined}));
     } finally {
@@ -690,7 +713,7 @@ export function Workspace({
     if (!availability.available) {
       setCheckingAvailability(true);
       try {
-        const status = validAvailability(await api("investigate", undefined, 10000));
+        const status = validAvailability(await api("investigate", undefined, availabilityTimeout));
         setAvailability(status);
         setError(status.available ? "The service is ready. Select the send button again to continue."
           : "The live investigation service is still unavailable. Your question has been kept.");
@@ -715,7 +738,7 @@ export function Workspace({
         lastRequest.current = { text, id: crypto.randomUUID() };
       const id = lastRequest.current.id;
       setSavedId(id);
-      const data = parseLiveRun(await api("investigate", {text, request_id: id}, 15000));
+      const data = parseLiveRun(await api("investigate", {text, request_id: id}, admissionTimeout));
       setRun(data);
       setSavedId(data.run_id);
       rememberRun(data.run_id);
@@ -732,7 +755,10 @@ export function Workspace({
     <div className="workspace">
       <section className="input-panel">
         <div className="workspace-panel-heading"><h2>Investigation</h2><span>EU AI Act</span></div>
-        {!availability.available && <p role="status" className="mode-line">The live investigation service is temporarily unavailable. Saved investigations remain accessible when the knowledge base is available.</p>}
+        {!availability.available && <p role="status" className="mode-line">
+          {checkingAvailability ? "Checking whether live investigations are ready…"
+            : "The live investigation service is temporarily unavailable. Saved investigations remain accessible when the knowledge base is available."}
+        </p>}
         {localSubmission && availability.available && !availability.authorized && (
           <details ref={unlockPanel}>
             <summary>Unlock investigations</summary>
