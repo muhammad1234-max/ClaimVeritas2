@@ -7,6 +7,7 @@ No network/cache fallback is permitted by this loader.
 
 import base64
 import hashlib
+import io
 import json
 from importlib.metadata import version
 
@@ -32,22 +33,31 @@ class ContextBudgetExceeded(BudgetDenied):
     """Required unchanged context cannot fit; route to review, never trim it."""
 
 
+def validate_vocabulary(cache_file):
+    """Check the pinned vocabulary before admitting work without building an encoder."""
+    if version("tiktoken") != "0.14.0":
+        raise BudgetDenied("Pinned GPT-OSS tokenizer version required")
+    try:
+        with cache_file.open("rb") as handle:
+            raw = handle.read(8000001)
+        if len(raw) > 8000000 or hashlib.sha256(raw).hexdigest() != VOCAB_SHA256:
+            raise ValueError()
+    except (OSError, ValueError):
+        raise BudgetDenied("Pinned local GPT-OSS vocabulary unavailable") from None
+    return raw
+
+
 class GroqTokenCounter:
     def __init__(self, cache_file):
         import tiktoken
 
-        if version("tiktoken") != "0.14.0":
-            raise BudgetDenied("Pinned GPT-OSS tokenizer version required")
+        raw = validate_vocabulary(cache_file)
         try:
-            with cache_file.open("rb") as handle:
-                raw = handle.read(8000001)
-            if len(raw) > 8000000 or hashlib.sha256(raw).hexdigest() != VOCAB_SHA256:
-                raise ValueError()
             ranks = {
                 base64.b64decode(token, validate=True): int(rank)
-                for token, rank in (line.split() for line in raw.splitlines())
+                for token, rank in (line.split() for line in io.BytesIO(raw))
             }
-        except (OSError, ValueError):
+        except ValueError:
             raise BudgetDenied("Pinned local GPT-OSS vocabulary unavailable") from None
         self.encoder = tiktoken.Encoding(
             name="claimveritas_o200k_ordinary",

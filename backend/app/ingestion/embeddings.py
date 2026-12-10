@@ -54,8 +54,11 @@ def validate_cache(cache: Path, pin: dict) -> Path:
         path = folder / name
         if not path.is_file():
             raise FileNotFoundError("Pinned embedding cache missing; run prepare-model explicitly.")
-        if path.stat().st_size != record["bytes"] or digest(path.read_bytes()) != record["sha256"]:
-            raise ValueError(f"Embedding cache checksum mismatch: {name}")
+        with path.open("rb") as handle:
+            if path.stat().st_size != record["bytes"] or (
+                hashlib.file_digest(handle, "sha256").hexdigest() != record["sha256"]
+            ):
+                raise ValueError(f"Embedding cache checksum mismatch: {name}")
     return folder
 
 
@@ -176,6 +179,7 @@ class FastEmbedCPU:
             providers=["CPUExecutionProvider"],
             specific_model_path=str(folder),
             local_files_only=True,
+            enable_cpu_mem_arena=False,
         )
         self.tokenizer = Tokenizer.from_file(str(folder / "tokenizer.json"))
         self.tokenizer.no_truncation()

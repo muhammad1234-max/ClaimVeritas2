@@ -15,6 +15,6 @@ RUN python scripts/ingest.py --check \
     && useradd --create-home appuser \
     && mkdir -p artifacts/progress artifacts/openai-sessions \
     && chown -R appuser:appuser artifacts
-ENV HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1
+ENV HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 MALLOC_ARENA_MAX=2 OPENBLAS_NUM_THREADS=1
 USER appuser
 CMD ["sh", "-ec", "alembic upgrade head && python scripts/corpus_db.py ingest && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

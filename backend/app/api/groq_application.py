@@ -23,9 +23,13 @@ from app.core.budget import BudgetDenied
 from app.core.config import Settings
 from app.core.groq import GroqClient, request_body
 from app.core.groq_http import GroqHTTPTransport
-from app.core.groq_tokens import STAGE_INPUT_CAPS, ContextBudgetExceeded, GroqTokenCounter
+from app.core.groq_tokens import (
+    STAGE_INPUT_CAPS,
+    ContextBudgetExceeded,
+    GroqTokenCounter,
+    validate_vocabulary,
+)
 from app.core.openai_session import ProjectLock
-from app.ingestion.snapshot import load_snapshot
 from app.workflow.groq_cli_model import HOSTED_MODEL_ID, bounded_http
 from app.workflow.groq_optimized import OptimizedGroqModel, optimized_limits
 from app.workflow.groq_preparation import MAX_OUTPUT, validate_audit
@@ -338,18 +342,7 @@ def grounded_answer(output, result):
 @contextmanager
 def dependencies(database_url):
     settings = Settings()
-    snapshot = load_snapshot(ROOT / "data")
-    model = ProductGroqModel(
-        lambda _: None,
-        sections={section["id"]: section for section in snapshot["sections"]},
-        counter=GroqTokenCounter(TOKENIZER),
-        settings=Settings(
-            _env_file=None,
-            live_llm_enabled=False,
-            llm_provider="groq",
-            llm_model="openai/gpt-oss-120b",
-        ),
-    )
+    counter = GroqTokenCounter(TOKENIZER)
 
     def transport(body, **options):
         try:
@@ -357,12 +350,23 @@ def dependencies(database_url):
         finally:
             model.next_request = time.monotonic() + PACE_SECONDS
 
-    model.settings = model.settings.model_copy(
-        update={"groq_api_key": settings.groq_api_key, "live_llm_enabled": True}
-    )
-    model.client = GroqClient(model.settings, transport=transport, reasoning_effort="low")
-    model.audit_execution_mode = "hosted_https"
     with corpus_dependencies(ROOT, database_url) as tools:
+        model = ProductGroqModel(
+            lambda _: None,
+            sections=tools.retrieval.repository.sections,
+            counter=counter,
+            settings=Settings(
+                _env_file=None,
+                live_llm_enabled=False,
+                llm_provider="groq",
+                llm_model="openai/gpt-oss-120b",
+            ),
+        )
+        model.settings = model.settings.model_copy(
+            update={"groq_api_key": settings.groq_api_key, "live_llm_enabled": True}
+        )
+        model.client = GroqClient(model.settings, transport=transport, reasoning_effort="low")
+        model.audit_execution_mode = "hosted_https"
         yield model, tools
 
 
@@ -400,7 +404,7 @@ class GroqService(WorkflowService):
         ):
             raise HTTPException(503, detail="PROVIDER_DISABLED")
         try:
-            GroqTokenCounter(TOKENIZER)
+            validate_vocabulary(TOKENIZER)
         except (OSError, ValueError, BudgetDenied):
             raise HTTPException(503, detail="TOKENIZER_UNAVAILABLE") from None
         super().ready()

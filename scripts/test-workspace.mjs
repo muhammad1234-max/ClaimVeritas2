@@ -21,6 +21,7 @@ registerHooks({
         compilerOptions: {
           jsx: ts.JsxEmit.ReactJSX,
           module: ts.ModuleKind.ESNext,
+          target: ts.ScriptTarget.ES2017,
         },
       }).outputText,
       format: "module",
@@ -165,12 +166,13 @@ try {
   globalThis.fetch=async (path,options)=>{
     methods.push(options.method);
     assert.ok(path.includes("runs/"));
+    if (methods.length === 1) return new Response("<html>Bad Gateway</html>", { status: 502 });
     return Response.json(run);
   };
   assert.deepEqual(await waitForRun(running,()=>{},{milliseconds:1000,interval:0}),run);
-  assert.deepEqual(methods,["GET"]);
+  assert.deepEqual(methods,["GET","GET"]);
   await assert.rejects(waitForRun(running,()=>{},{milliseconds:0,interval:0}),/do not resubmit/);
-  assert.deepEqual(methods,["GET"]);
+  assert.deepEqual(methods,["GET","GET"]);
   const hosted={...run,model_id:"openai:gpt-6.1-sol",assessment_mode:"hosted"};
   parseRun(hosted);
   const hostedHtml=renderToStaticMarkup(React.createElement(ResultArea,{busy:false,error:"",run:hosted,refresh:async()=>{}}));

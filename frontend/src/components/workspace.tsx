@@ -143,6 +143,12 @@ function parseDisplayRun(value: unknown, historical: boolean): Run | HistoricalR
   }
   return run;
 }
+class ApiResponseError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 export async function api(path: string, body?: unknown, timeoutMs = 125000, signal?: AbortSignal): Promise<unknown> {
   const response = await fetch("/api/v1/" + path, {
     method: body === undefined ? "GET" : "POST",
@@ -158,7 +164,7 @@ export async function api(path: string, body?: unknown, timeoutMs = 125000, sign
     let message =
       response.status === 404
         ? "Result not found."
-        : "Request failed. Check the local services and retry.";
+        : "The investigation service could not respond.";
     try {
       const problem = await response.json();
       if (
@@ -176,7 +182,7 @@ export async function api(path: string, body?: unknown, timeoutMs = 125000, sign
         month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
       })}.`;
     }
-    throw new Error(message);
+    throw new ApiResponseError(message, response.status);
   }
   return response.status === 204 ? null : response.json();
 }
@@ -192,14 +198,12 @@ export async function waitForRun(
   } = { milliseconds: 345000, interval: 3000 },
 ) {
   let current = initial;
+  let readImmediately = false;
   const deadline = Date.now() + options.milliseconds;
   if (current.status === "running" && options.progress && typeof EventSource !== "undefined") {
-    const terminal = await observeEvents(initial.run_id, options.progress, options.signal);
+    readImmediately = await observeEvents(initial.run_id, options.progress, options.signal);
     options.signal?.throwIfAborted();
-    if (terminal) {
-      current = parseRun(await api("runs/" + current.run_id, undefined, 15000, options.signal));
-      observe(current);
-    } else {
+    if (!readImmediately) {
       options.progress("Live updates unavailable. Checking saved run status.");
     }
   }
@@ -207,13 +211,25 @@ export async function waitForRun(
     options.signal?.throwIfAborted();
     if (Date.now() >= deadline)
       throw new Error("Polling deadline reached. Load the saved run; do not resubmit.");
-    await new Promise((resolve) => setTimeout(resolve, options.interval));
+    if (!readImmediately)
+      await new Promise((resolve) => setTimeout(resolve, Math.min(options.interval, deadline - Date.now())));
+    readImmediately = false;
     const remaining = deadline - Date.now();
     if (remaining <= 0)
       throw new Error("Polling deadline reached. Load the saved run; do not resubmit.");
-    current = parseRun(await api(
-      "runs/" + encodeURIComponent(current.run_id), undefined, Math.min(15000, remaining), options.signal,
-    ));
+    try {
+      current = parseRun(await api(
+        "runs/" + encodeURIComponent(current.run_id), undefined, Math.min(45000, remaining), options.signal,
+      ));
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      const transient = error instanceof ApiResponseError
+        ? error.status >= 500 || error.status === 408
+        : error instanceof TypeError || (error instanceof DOMException && error.name === "TimeoutError");
+      if (!transient) throw error;
+      options.progress?.("Reconnecting to check your saved investigation…");
+      continue;
+    }
     observe(current);
   }
   return current;
