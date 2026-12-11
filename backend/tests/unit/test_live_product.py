@@ -222,7 +222,14 @@ def product_model(responses):
 
     def exchange(raw):
         body = json.loads(raw)
-        calls.append(body["response_format"]["json_schema"]["name"])
+        contract = body["response_format"]["json_schema"]
+        calls.append(contract["name"])
+        if contract["name"] == "PassageSelection":
+            assert contract["strict"] is True
+            assert contract["schema"]["properties"] == {
+                "first_passage_id": {"type": "integer"},
+                "second_passage_id": {"type": "integer"},
+            }
         content = responses[len(calls) - 1]
         reply = {
             "object": "chat.completion",
@@ -278,7 +285,7 @@ def test_product_uses_real_graph_and_keeps_original_input(
                 "target": "A documented assessment is required",
                 "query": "assessment duty",
             },
-            {"passage_ids": [1]},
+            {"first_passage_id": 1, "second_passage_id": 0},
             {
                 **assessment(conclusion),
                 "direct": {"text": "A documented assessment is required.", "evidence_ids": ["e1"]},

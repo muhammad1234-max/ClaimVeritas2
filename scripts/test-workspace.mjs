@@ -113,6 +113,13 @@ for (const status of ["running", "failed"]) {
     ),
   );
 }
+const rejectedOutput = renderToStaticMarkup(React.createElement(ResultArea, {
+  busy: false,
+  error: "",
+  run: { ...run, status: "failed", atomic_results: [], errors: ["provider_output_validation"] },
+  refresh: async () => {},
+}));
+assert.ok(rejectedOutput.includes("The AI provider returned a response we could not validate."));
 for (const malformed of [
   { ...run, status: "unknown" },
   { ...run, trace: [null] },

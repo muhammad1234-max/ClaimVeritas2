@@ -70,7 +70,7 @@ def test_gemini_uses_same_workflow_and_preserves_source_grounding(monkeypatch):
     payloads = iter(
         [
             {"kind": "question", "target": "Document an assessment", "query": "assessment duty"},
-            {"passage_ids": [1]},
+            {"first_passage_id": 1, "second_passage_id": 0},
             {**assessment(), "direct": {"text": TEXT, "evidence_ids": ["e1"]}, "conditions": None},
         ]
     )

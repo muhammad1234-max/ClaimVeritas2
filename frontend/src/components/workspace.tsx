@@ -551,6 +551,7 @@ export function ResultArea({
             <p role="alert">
               {run.errors?.includes("provider_rate_limit") ? "The current usage limit has been reached."
                 : run.errors?.includes("interrupted_or_expired") ? "Your investigation was interrupted."
+                : run.errors?.includes("provider_output_validation") ? "The AI provider returned a response we could not validate. You can try the investigation again."
                   : "The investigation service could not finish this request."}
             </p>
           )}
@@ -750,7 +751,8 @@ export function Workspace({
     setBusy(true);
     setRun(null);
     try {
-      if (lastRequest.current.text !== text)
+      if (lastRequest.current.text !== text ||
+        (run?.run_id === lastRequest.current.id && run.status === "failed"))
         lastRequest.current = { text, id: crypto.randomUUID() };
       const id = lastRequest.current.id;
       setSavedId(id);

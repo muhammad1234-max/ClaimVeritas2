@@ -41,14 +41,15 @@ def test_groq_demo_maps_single_claim_without_model_offsets(is_single, monkeypatc
     assert model.measurements == [{"estimated_input_tokens": 600, "operation": "Decomposition"}]
 
 
-def test_groq_passage_id_resolves_to_original_window_offsets(monkeypatch):
+@pytest.mark.parametrize(("ids", "expected_count"), [((1, 0), 1), ((1, 1), 1), ((0, 0), 0)])
+def test_groq_passage_id_resolves_to_original_window_offsets(monkeypatch, ids, expected_count):
     passage = "The system shall record events before initial deployment."
     window = {"section_id": "source:ART_1", "start": 80, "text": "  " + passage + "  "}
 
     def ask(_model, question, schema, operation):
         assert schema is PassageSelection and operation == "Selection"
         assert json.loads(question.rpartition("\n")[2])["passages"] == [[1, "ART_1", passage]]
-        return PassageSelection(passage_ids=[1])
+        return PassageSelection(first_passage_id=ids[0], second_passage_id=ids[1])
 
     monkeypatch.setattr(DemoGroqModel, "ask", ask)
     model = DemoGroqModel(
@@ -58,6 +59,9 @@ def test_groq_passage_id_resolves_to_original_window_offsets(monkeypatch):
         settings=Settings(_env_file=None, llm_provider="groq", llm_model="openai/gpt-oss-120b"),
     )
     selected = model.select_passages({"claim": passage, "windows": [window]})
+    assert len(selected.spans) == expected_count
+    if not expected_count:
+        return
     assert selected.spans[0].model_dump() == {
         "section_id": "source:ART_1",
         "start": 82,

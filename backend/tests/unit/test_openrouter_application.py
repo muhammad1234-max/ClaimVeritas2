@@ -58,7 +58,7 @@ def test_free_model_verifies_and_synthesizes_through_real_graph(monkeypatch):
     responses = iter(
         [
             INTERPRETATION,
-            {"passage_ids": [1]},
+            {"first_passage_id": 1, "second_passage_id": 0},
             {**assessment(), "direct": {"text": TEXT, "evidence_ids": ["e1"]}, "conditions": None},
         ]
     )
